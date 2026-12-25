@@ -168,13 +168,13 @@ func (s *Server) renderWithFormat(w http.ResponseWriter, r *http.Request, forceF
 	}
 
 	var parts []string
-	if !noDefaultStyles {
-		parts = append(parts, s.defaultStyles)
-	}
 	if presetCode != "" {
 		parts = append(parts, presetCode)
 	}
 	parts = append(parts, d2Code)
+	if !noDefaultStyles {
+		parts = append(parts, s.defaultStyles)
+	}
 	combined := strings.Join(parts, "\n\n")
 
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)

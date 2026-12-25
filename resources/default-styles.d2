@@ -1,15 +1,4 @@
 classes: {
-  *: {style.stroke-width: 0}
-  user: {
-    shape: c4-person
-    width: 140
-    height: 100
-    style: {
-      border-radius: 10
-      fill: "#c1d3fe"
-      shadow: true
-    }
-  }
   base: {
     width: 160
     height: 70
@@ -17,123 +6,282 @@ classes: {
       border-radius: 10
       fill: "#c1d3fe"
       shadow: true
+      font-size: 14
+    }
+  }
+  user: {
+    shape: c4-person
+    width: 135
+    height: 98
+    style: {
+      border-radius: 10
+      fill: "#c1d3fe"
+      stroke: "#4c6ef5"
+      stroke-width: 5
+      bold: true
+      font-size: 15
+      shadow: true
+    }
+  }
+  external: {
+    width: 185
+    height: 78
+    style: {
+      border-radius: 10
+      fill: "#7d8597"
+      stroke: "#343a40"
+      stroke-width: 5
+      font-color: white
+      bold: true
+      font-size: 15
+      shadow: true
+    }
+  }
+  cloud: {
+    shape: cloud
+    width: 195
+    height: 88
+    style: {
+      fill: "#7d8597"
+      stroke: "#343a40"
+      stroke-width: 5
+      font-color: white
+      bold: true
+      font-size: 15
+      shadow: true
     }
   }
   front: {
     shape: document
-    width: 200
-    height: 70
+    width: 175
+    height: 74
     style: {
       fill: "#b6ccfe"
-      stroke: "#9bb1ff"
+      stroke: "#748ffc"
       stroke-width: 4
       shadow: true
-    }
-  }
-  group: {
-    label.near: outside-top-center
-    grid-columns: 3
-    style: {
-      font-size: 25
-      border-radius: 10
-      fill: white
-      stroke: "#7d8597"
-    }
-  }
-  external: {
-    width: 160
-    height: 70
-    style: {
-      border-radius: 10
-      fill: "#7d8597"
-      shadow: true
-      stroke-width: 4
-      stroke: "#666c7a"
-      font-color: white
-    }
-  }
-  database: {
-    shape: cylinder
-    width: 160
-    height: 140
-    style: {
-      border-radius: 10
-      stroke-width: 4
-      stroke: "#97a97c"
-      fill: "#cfe1b9"
-      shadow: true
+      font-size: 14
     }
   }
   java: {
     style: {
       fill: "#f9c784"
-      stroke-width: 4
       stroke: "#c98a5f"
+      stroke-width: 4
     }
   }
   python: {
     style: {
-      border-radius: 10
-      stroke-width: 4
-      stroke: "#97a97c"
       fill: "#cfe1b9"
-      shadow: true
+      stroke: "#8aa06c"
+      stroke-width: 4
     }
   }
-  dag: {
-    shape: step
-    width: 200
-    height: 100
+  blood: {
     style: {
-      border-radius: 10
+      fill: "#f2b5b5"
+      stroke: "#b86b6b"
       stroke-width: 4
-      stroke: "#97a97c"
-      fill: "#cfe1b9"
-      shadow: true
     }
   }
-  devops: {
+  rust: {
     style: {
-      fill: "#343a40"
-      font-color: white
+      fill: "#f4b896"
+      stroke: "#c4825e"
+      stroke-width: 4
+    }
+  }
+  golang: {
+    style: {
+      fill: "#bde0e8"
+      stroke: "#6fa3af"
+      stroke-width: 4
+    }
+  }
+  ts: {
+    style: {
+      fill: "#d4c8f8"
+      stroke: "#907cd0"
+      stroke-width: 4
     }
   }
   cpp: {
     style: {
       fill: "#e9ecef"
-      stroke: "#c9cdd1"
+      stroke: "#adb5bd"
       stroke-width: 4
+    }
+  }
+  devops: {
+    style: {
+      fill: "#343a40"
+      stroke: "#1a1d20"
+      stroke-width: 4
+      font-color: white
+      bold: true
+    }
+  }
+  pkg: {
+    shape: package
+    width: 175
+    height: 80
+    style: {
+      fill: "#dfd3f2"
+      stroke: "#9783bd"
+      stroke-width: 4
+      shadow: true
+      font-size: 14
+    }
+  }
+  dag: {
+    shape: step
+    width: 185
+    height: 80
+    style: {
+      fill: "#cfe1b9"
+      stroke: "#8aa06c"
+      stroke-width: 4
+      shadow: true
+      font-size: 14
+    }
+  }
+  database: {
+    shape: cylinder
+    width: 155
+    height: 118
+    style: {
+      fill: "#cfe1b9"
+      stroke: "#8aa06c"
+      stroke-width: 4
+      shadow: true
+      font-size: 14
+    }
+  }
+  s3: {
+    shape: stored_data
+    width: 165
+    height: 80
+    style: {
+      fill: "#cfe1b9"
+      stroke: "#8aa06c"
+      stroke-width: 4
+      shadow: true
+      font-size: 14
     }
   }
   qu: {
     shape: queue
-    width: 200
-    height: 100
+    width: 180
+    height: 92
     style: {
       fill: "#b6ccfe"
-      stroke: "#9bb1ff"
+      stroke: "#748ffc"
       stroke-width: 4
       shadow: true
+      font-size: 14
     }
   }
-  g: {
-    label.near: outside-top-center
+  cfg: {
+    shape: page
+    width: 155
+    height: 74
     style: {
-      stroke-width: 0
+      fill: "#e9ecef"
+      stroke: "#868e96"
+      stroke-width: 3
+      shadow: true
+      font-size: 14
+    }
+  }
+  data_entity: {
+    shape: sql_table
+    width: 260
+  }
+  c4: {
+    style: {
+      fill: "#2395d3"
+      stroke: "#1b76a8"
+      stroke-width: 3.5
+      font-color: white
+    }
+  }
+  t_purple: {style: {stroke: "#7c3aed"; stroke-width: 4}}
+  t_olive: {style: {stroke: "#65a30d"; stroke-width: 4}}
+  t_coral: {style: {stroke: "#e11d48"; stroke-width: 4}}
+  t_amber: {style: {stroke: "#d97706"; stroke-width: 4}}
+  t_teal: {style: {stroke: "#0d9488"; stroke-width: 4}}
+  t_blue: {style: {stroke: "#1d4ed8"; stroke-width: 4}}
+  g: {
+    label.near: bottom-left
+    style: {
+      stroke-width: 2
+      stroke: "#aeb8dc"
       fill: lavender
+      border-radius: 10
+      bold: true
+    }
+  }
+  gf: {
+    label.near: bottom-left
+    style: {
+      stroke-width: 2.5
+      stroke: "#8aa06c"
+      stroke-dash: 4
+      fill: "#edf6ec"
+      border-radius: 10
+      bold: true
+    }
+  }
+  g_inner: {
+    label.near: bottom-left
+    style: {
+      stroke-width: 2
+      stroke: "#868e96"
+      stroke-dash: 4
+      fill: white
       border-radius: 10
     }
   }
 }
 
-**.py_*: {class: [base; python]}
-**.dag_*: {class: [python; dag]}
-**.ops_*: {class: [base; devops]}
-**.mf_*: {class: front}
+**.*_user: {class: user}
 **.ex_*: {class: external}
-**.db_*: {class: database}
-**.*_user: {class: [base; user]}
-**.cpp_*: {class: [base; cpp]}
+**.cloud_*: {class: cloud}
+**.mf_*: {class: front}
 **.j_*: {class: [base; java]}
+**.py_*: {class: [base; python]}
+**.bld_*: {class: [base; blood]}
+**.rs_*: {class: [base; rust]}
+**.go_*: {class: [base; golang]}
+**.ts_*: {class: [base; ts]}
+**.cpp_*: {class: [base; cpp]}
+**.ops_*: {class: [base; devops]}
+**.pkg_*: {class: pkg}
+**.dag_*: {class: dag}
+**.db_*: {class: database}
+**.s3_*: {class: s3}
 **.qu_*: {class: qu}
+**.cfg_*: {class: cfg}
+**.tbl_*: {class: data_entity}
+**.gf_*: {class: gf}
 **.g_*: {class: g}
+*.g_*: {class: g_inner}
+
+(** -> **)[*]: {
+  style: {
+    stroke-width: 2.5
+    stroke: "#343a40"
+    font-size: 13
+    bold: true
+  }
+}
+(*_user -> **)[*]: {style: {stroke-width: 4.5; stroke: "#3b5bdb"}}
+(** -> *_user)[*]: {style: {stroke-width: 4.5; stroke: "#3b5bdb"}}
+(ex_* -> **)[*]: {style: {stroke-width: 4; stroke: "#343a40"}}
+(*.ex_* -> **)[*]: {style: {stroke-width: 4; stroke: "#343a40"}}
+(** -> ex_*)[*]: {style: {stroke-width: 4; stroke: "#343a40"}}
+(** -> *.ex_*)[*]: {style: {stroke-width: 4; stroke: "#343a40"}}
+(cloud_* -> **)[*]: {style: {stroke-width: 4; stroke: "#343a40"}}
+(*.cloud_* -> **)[*]: {style: {stroke-width: 4; stroke: "#343a40"}}
+(** -> cloud_*)[*]: {style: {stroke-width: 4; stroke: "#343a40"}}
+(** -> *.cloud_*)[*]: {style: {stroke-width: 4; stroke: "#343a40"}}

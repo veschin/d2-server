@@ -51,17 +51,18 @@ func (r *Renderer) compile(ctx context.Context, code string, p Params) (*d2targe
 	defer r.rulerPool.Put(ruler)
 
 	compileOpts := &d2lib.CompileOptions{
-		Ruler:          ruler,
-		LayoutResolver: r.layoutResolver,
-		Layout:         p.Layout,
-		ThemeID:        p.Theme,
-		DarkThemeID:    p.DarkTheme,
-		Sketch:         p.Sketch,
-		Scale:          p.Scale,
-		Pad:            p.Pad,
-		Center:         p.Center,
-		SequenceWidth:  p.SequenceWidth,
-		FontFamily:     r.fontFamily,
+		Ruler:            ruler,
+		LayoutResolver:   r.layoutResolver,
+		Layout:           p.Layout,
+		ThemeID:          p.Theme,
+		DarkThemeID:      p.DarkTheme,
+		Sketch:           p.Sketch,
+		Scale:            p.Scale,
+		Pad:              p.Pad,
+		Center:           p.Center,
+		SequenceWidth:    p.SequenceWidth,
+		FontFamily:       r.fontFamily,
+		MaxGlobExpansion: 1_000_000,
 	}
 
 	diagram, _, err := d2lib.Compile(ctx, code, compileOpts)
