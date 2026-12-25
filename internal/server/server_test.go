@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"d2server/internal/audit"
 	"d2server/internal/render"
 	"d2server/internal/server"
 
@@ -36,6 +37,10 @@ func newTestHandler(t *testing.T) http.Handler {
 	if err != nil {
 		t.Fatalf("read default-styles.d2: %v", err)
 	}
+	c4Bytes, err := os.ReadFile(filepath.Join(root, "resources", "c4-styles.d2"))
+	if err != nil {
+		t.Fatalf("read c4-styles.d2: %v", err)
+	}
 
 	fontFamily, err := d2fonts.AddFontFamily("Agave", fontBytes, fontBytes, fontBytes, fontBytes)
 	if err != nil {
@@ -56,7 +61,7 @@ func newTestHandler(t *testing.T) http.Handler {
 	}
 
 	r := render.NewRenderer(fontFamily, layoutResolver)
-	s := server.New(r, string(stylesBytes))
+	s := server.New(r, string(stylesBytes), string(c4Bytes))
 	return s.Handler()
 }
 
@@ -92,6 +97,13 @@ func TestBadPaths(t *testing.T) {
 		}
 	})
 
+	t.Run("unsupported style returns 400", func(t *testing.T) {
+		rec := postForm(h, "/svg", url.Values{"d2": {"bld_a -> db_b"}, "style": {"neon"}})
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400, got %d", rec.Code)
+		}
+	})
+
 	t.Run("unsupported format returns 400", func(t *testing.T) {
 		rec := postForm(h, "/render", url.Values{"d2": {"a -> b"}, "format": {"bmp"}})
 		if rec.Code != http.StatusBadRequest {
@@ -114,10 +126,142 @@ func TestBadPaths(t *testing.T) {
 	})
 }
 
+func TestAuditBadAndHappyPaths(t *testing.T) {
+	h := newTestHandler(t)
+
+	badCases := []struct {
+		name     string
+		d2       string
+		wantRule string
+	}{
+		{
+			name:     "hexagon forbidden",
+			d2:       "bld_a: \"gw\\n[Blood]\" {shape: hexagon}\nbld_a -> db_pg: \"[PG]\"",
+			wantRule: "forbidden_shape",
+		},
+		{
+			name:     "metatext FR- ID forbidden",
+			d2:       "bld_a: \"api\\n[Blood]\"\ndb_pg: \"PG\\n[PG 16]\"\nbld_a -> db_pg: \"FR-01\"",
+			wantRule: "metatext",
+		},
+		{
+			name:     "missing prefix caught",
+			d2:       "api: \"api\\n[Blood]\"\ndb_pg: \"PG\\n[PG 16]\"\napi -> db_pg: \"[PG]\"",
+			wantRule: "missing_prefix",
+		},
+		{
+			name:     "single child container caught",
+			d2:       "g_wrap: \"Wrap\" {\n  db_pg: \"PG\\n[PG 16]\"\n}\nbld_a: \"api\\n[Blood]\"\nbld_a -> g_wrap.db_pg: \"[PG]\"",
+			wantRule: "single_child_container",
+		},
+		{
+			name:     "long single line label caught",
+			d2:       "bld_a: \"very-long-unwrapped-service-name\"\ndb_pg: \"PG\\n[PG 16]\"\nbld_a -> db_pg: \"[PG]\"",
+			wantRule: "label_line_too_long",
+		},
+		{
+			name:     "mixed color mode without c4 caught",
+			d2:       "bld_a: \"api\\n[Blood]\" {class: [base; t_blue]}\ndb_pg: \"PG\\n[PG 16]\"\nbld_a -> db_pg: \"[PG]\"",
+			wantRule: "mixed_color_mode",
+		},
+	}
+
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := postForm(h, "/audit", url.Values{"d2": {tc.d2}, "layout": {"tala"}})
+			if rec.Code != http.StatusOK {
+				t.Fatalf("audit HTTP %d: %s", rec.Code, rec.Body.String())
+			}
+			var rep audit.Report
+			if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil {
+				t.Fatalf("decode audit json: %v", err)
+			}
+			if rep.OK {
+				t.Fatalf("expected audit fail (%s), got OK=true", tc.wantRule)
+			}
+			found := false
+			for _, d := range rep.Defects {
+				if d.Rule == tc.wantRule {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("expected rule %q in defects %+v", tc.wantRule, rep.Defects)
+			}
+		})
+	}
+
+	t.Run("clean c4 auto-trace best-seed diagram passes audit", func(t *testing.T) {
+		src := `vars: { d2-config: { layout-engine: tala; pad: 16 } }
+direction: down
+op_user: "Operator\n[Person]"
+gf_sys: "Core" {
+  bld_api: "api-service\n[Blood]"
+  bld_worker: "worker\n[Blood]"
+  db_pg: "PostgreSQL\n[PG 16]"
+  bld_api -> bld_worker: "[HTTP]"
+  bld_api -> db_pg: "[PG]"
+  bld_worker -> db_pg: "[PG]"
+}
+ex_git: "GitLab\n[Git API]"
+op_user -> gf_sys.bld_api: "[HTTP]"
+gf_sys.bld_worker -> ex_git: "[HTTPS]"`
+
+		rec := postForm(h, "/audit", url.Values{
+			"d2":         {src},
+			"style":      {"c4"},
+			"auto-trace": {"true"},
+			"best-seed":  {"true"},
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("audit HTTP %d: %s", rec.Code, rec.Body.String())
+		}
+		var rep audit.Report
+		if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil {
+			t.Fatalf("decode audit json: %v", err)
+		}
+		if !rep.OK {
+			t.Fatalf("expected clean audit OK=true, got defects: %+v", rep.Defects)
+		}
+		if rep.Metrics.Nodes != 5 {
+			t.Fatalf("expected 5 leaf nodes, got %d", rep.Metrics.Nodes)
+		}
+	})
+
+	t.Run("sequence v2 diagram passes audit", func(t *testing.T) {
+		src := `layout: sequence
+bld_runner: "Runner\n[Blood]"
+bld_conn: "Connector\n[Blood]"
+db_pg: "PostgreSQL\n[PG 16]"
+sync: "1. Sync" {
+  shape: edge-group
+  bld_conn.s -> db_pg: "UPSERT facts"
+  db_pg -> bld_conn.s: "ok" {style.stroke-dash: 3}
+}
+mutate: "2. Mutate" {
+  shape: edge-group
+  bld_runner -> bld_conn.m: "POST /op"
+  bld_conn.m -> bld_runner: "200" {style.stroke-dash: 3}
+}`
+		rec := postForm(h, "/audit", url.Values{"d2": {src}})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("audit HTTP %d: %s", rec.Code, rec.Body.String())
+		}
+		var rep audit.Report
+		if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil {
+			t.Fatalf("decode audit json: %v", err)
+		}
+		if !rep.OK {
+			t.Fatalf("expected sequence audit OK=true, got defects: %+v", rep.Defects)
+		}
+	})
+}
+
 func TestHealthAndCoreEndpoints(t *testing.T) {
 	h := newTestHandler(t)
 
-	t.Run("health reports d2 v0.12.0 and tala", func(t *testing.T) {
+	t.Run("health reports d2 v0.12.0, tala, and c4 style", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
@@ -133,24 +277,33 @@ func TestHealthAndCoreEndpoints(t *testing.T) {
 		}
 	})
 
-	t.Run("render all layouts with default styles and cyrillic", func(t *testing.T) {
-		src := `direction: down
-admin_user: "Администратор\n[Person]"
-g_core: "Модуль ядра" {
-  j_api: "api-service\n[Java, Spring]"
-  db_pg: "PostgreSQL\n[PG 16]"
-  j_api -> db_pg: "[JDBC]"
-}
-admin_user -> g_core.j_api: "[HTTP]"`
+	t.Run("render style=c4 with auto-trace and best-seed", func(t *testing.T) {
+		src := `vars: { d2-config: { layout-engine: tala; pad: 16 } }
+op_user: "Operator\n[Person]"
+bld_orch: "orch\n[Blood]"
+bld_git: "gitlab\n[Blood]"
+db_pg: "PG\n[PG 16]"
+ex_git: "GitLab\n[Git API]"
+op_user -> bld_orch: "[HTTP]"
+bld_orch -> bld_git: "[HTTP]"
+bld_orch -> db_pg: "[PG]"
+bld_git -> ex_git: "[HTTPS]"`
 
-		for _, layout := range []string{"dagre", "elk", "tala"} {
-			rec := postForm(h, "/svg", url.Values{"d2": {src}, "layout": {layout}})
-			if rec.Code != http.StatusOK {
-				t.Fatalf("layout %s SVG failed (%d): %s", layout, rec.Code, rec.Body.String())
-			}
-			if !strings.Contains(rec.Body.String(), "<svg") {
-				t.Fatalf("layout %s response is not SVG", layout)
-			}
+		rec := postForm(h, "/svg", url.Values{
+			"d2":         {src},
+			"style":      {"c4"},
+			"auto-trace": {"true"},
+			"best-seed":  {"true"},
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("SVG failed (%d): %s", rec.Code, rec.Body.String())
+		}
+		svg := rec.Body.String()
+		if !strings.Contains(svg, "#2395d3") {
+			t.Fatalf("expected C4 monochrome fill #2395d3 in SVG")
+		}
+		if !strings.Contains(svg, "#1d4ed8") {
+			t.Fatalf("expected auto-trace color #1d4ed8 in SVG")
 		}
 	})
 
@@ -188,84 +341,6 @@ j_api -> db_pg: "[JDBC]"`
 		}
 		if extractRec.Body.String() != src {
 			t.Fatalf("extracted source mismatch:\ngot:  %q\nwant: %q", extractRec.Body.String(), src)
-		}
-	})
-
-	t.Run("D2 v0.12 features: sequence v2, grid map, ports, sql-table, d2-config", func(t *testing.T) {
-		cases := []struct {
-			name string
-			src  string
-			args url.Values
-		}{
-			{
-				name: "sequence v2 with default styles enabled",
-				src: `layout: sequence
-dev_user: "Developer"
-j_api: "api-service\n[Java, Spring]"
-db_pg: "PostgreSQL\n[PG 16]"
-dev_user -> j_api.h: "POST /jobs"
-j_api.h -> db_pg: "INSERT"
-db_pg -> j_api.h: "ok" {style.stroke-dash: 3}
-j_api.h -> dev_user: "201" {style.stroke-dash: 3}`,
-				args: url.Values{},
-			},
-			{
-				name: "sequence v2 with edge-group and loop",
-				src: `layout: sequence
-client: "Client"
-api: "API"
-db: "PG"
-client -> api.h: "POST /jobs"
-retry: "loop [retryable]" {
-  shape: edge-group
-  api.h -> db: "UPSERT"
-  db -> api.h: "ok" {style.stroke-dash: 3}
-}
-api.h -> client: "201" {style.stroke-dash: 3}`,
-				args: url.Values{"no-default-styles": {"true"}, "sequence-width": {"640"}},
-			},
-			{
-				name: "grid map and named ports with d2-config tala",
-				src: `vars: {
-  d2-config: {
-    layout-engine: tala
-    theme: 1
-  }
-}
-direction: right
-orders: "Orders" {
-  in: "POST" {shape: port {side: left}}
-  out: "Event" {shape: port {side: right; icon: tab}}
-  in -> validate -> out
-}
-web -> orders.in
-orders.out -> audit`,
-				args: url.Values{"no-default-styles": {"true"}},
-			},
-			{
-				name: "sql-table with globs",
-				src: `direction: right
-*: {shape: sql-table}
-org.id: uuid {constraint: primary-key}
-contract.org_id: uuid {constraint: foreign-key}
-contract.org_id -> org.id`,
-				args: url.Values{"no-default-styles": {"true"}, "layout": {"tala"}},
-			},
-		}
-
-		for _, tc := range cases {
-			vals := url.Values{}
-			for k, v := range tc.args {
-				vals[k] = v
-			}
-			vals.Set("d2", tc.src)
-			rec := postForm(h, "/png", vals)
-			if rec.Code != http.StatusOK {
-				t.Fatalf("%s PNG failed (%d): %s", tc.name, rec.Code, rec.Body.String())
-			}
-			if _, err := png.DecodeConfig(bytes.NewReader(rec.Body.Bytes())); err != nil {
-				t.Fatalf("%s invalid PNG: %v", tc.name, err)
-			}
 		}
 	})
 

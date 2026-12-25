@@ -12,9 +12,11 @@ import (
 	"strings"
 	"time"
 
+	"d2server/internal/audit"
 	"d2server/internal/format"
 	"d2server/internal/pngmeta"
 	"d2server/internal/render"
+	"d2server/internal/trace"
 )
 
 func contentHash(s string) string {
@@ -30,6 +32,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"service":    "d2server",
 		"d2_version": render.D2Version,
 		"layouts":    []string{"dagre", "elk", "tala"},
+		"styles":     []string{"default", "c4"},
 	})
 }
 
@@ -45,43 +48,20 @@ func (s *Server) handlePNG(w http.ResponseWriter, r *http.Request) {
 	s.renderWithFormat(w, r, "png")
 }
 
-func (s *Server) renderWithFormat(w http.ResponseWriter, r *http.Request, forceFormat string) {
+func (s *Server) parseRenderRequest(r *http.Request) (rawD2 string, d2Code string, combined string, styleMode string, rp render.Params, errMsg string) {
 	params := parseParams(r)
 
-	rawD2 := params["d2"]
+	rawD2 = params["d2"]
 	if rawD2 == "" {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Content-Type", "text/plain")
-		http.Error(w, "Missing d2 parameter", http.StatusBadRequest)
-		return
+		return "", "", "", "", rp, "Missing d2 parameter"
 	}
 
-	hash := contentHash(rawD2)
-
-	outputFormat := forceFormat
-	if outputFormat == "" {
-		outputFormat = params["format"]
-	}
-	if outputFormat == "" {
-		outputFormat = "svg"
-	}
-	if outputFormat != "svg" && outputFormat != "png" {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Content-Type", "text/plain")
-		http.Error(w, fmt.Sprintf("Unsupported format: %q (supported: svg, png)", outputFormat), http.StatusBadRequest)
-		return
-	}
-
-	d2Code := html.UnescapeString(rawD2)
-
-	var rp render.Params
+	d2Code = html.UnescapeString(rawD2)
 
 	if v := params["theme"]; v != "" {
 		parsed, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-			http.Error(w, fmt.Sprintf("Invalid theme parameter: %q", v), http.StatusBadRequest)
-			return
+			return "", "", "", "", rp, fmt.Sprintf("Invalid theme parameter: %q", v)
 		}
 		rp.Theme = &parsed
 	} else if !strings.Contains(d2Code, "d2-config") {
@@ -92,9 +72,7 @@ func (s *Server) renderWithFormat(w http.ResponseWriter, r *http.Request, forceF
 	if v := params["dark-theme"]; v != "" {
 		parsed, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-			http.Error(w, fmt.Sprintf("Invalid dark-theme parameter: %q", v), http.StatusBadRequest)
-			return
+			return "", "", "", "", rp, fmt.Sprintf("Invalid dark-theme parameter: %q", v)
 		}
 		rp.DarkTheme = &parsed
 	}
@@ -104,9 +82,7 @@ func (s *Server) renderWithFormat(w http.ResponseWriter, r *http.Request, forceF
 		case "dagre", "elk", "tala":
 			rp.Layout = &layout
 		default:
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-			http.Error(w, fmt.Sprintf("Unsupported layout: %q (supported: dagre, elk, tala)", layout), http.StatusBadRequest)
-			return
+			return "", "", "", "", rp, fmt.Sprintf("Unsupported layout: %q (supported: dagre, elk, tala)", layout)
 		}
 	}
 
@@ -118,9 +94,7 @@ func (s *Server) renderWithFormat(w http.ResponseWriter, r *http.Request, forceF
 	if v := params["scale"]; v != "" {
 		parsed, err := strconv.ParseFloat(v, 64)
 		if err != nil || parsed <= 0 {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-			http.Error(w, fmt.Sprintf("Invalid scale parameter: %q", v), http.StatusBadRequest)
-			return
+			return "", "", "", "", rp, fmt.Sprintf("Invalid scale parameter: %q", v)
 		}
 		rp.Scale = &parsed
 	}
@@ -128,9 +102,7 @@ func (s *Server) renderWithFormat(w http.ResponseWriter, r *http.Request, forceF
 	if v := params["pad"]; v != "" {
 		parsed, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || parsed < 0 {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-			http.Error(w, fmt.Sprintf("Invalid pad parameter: %q", v), http.StatusBadRequest)
-			return
+			return "", "", "", "", rp, fmt.Sprintf("Invalid pad parameter: %q", v)
 		}
 		rp.Pad = &parsed
 	}
@@ -143,9 +115,7 @@ func (s *Server) renderWithFormat(w http.ResponseWriter, r *http.Request, forceF
 	if v := params["sequence-width"]; v != "" {
 		parsed, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || parsed <= 0 {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-			http.Error(w, fmt.Sprintf("Invalid sequence-width parameter: %q", v), http.StatusBadRequest)
-			return
+			return "", "", "", "", rp, fmt.Sprintf("Invalid sequence-width parameter: %q", v)
 		}
 		rp.SequenceWidth = &parsed
 	}
@@ -159,6 +129,13 @@ func (s *Server) renderWithFormat(w http.ResponseWriter, r *http.Request, forceF
 		rp.Salt = &v
 	}
 
+	rp.BestSeed = params["best-seed"] == "true"
+
+	styleMode = params["style"]
+	if styleMode != "" && styleMode != "default" && styleMode != "c4" {
+		return "", "", "", "", rp, fmt.Sprintf("Unsupported style: %q (supported: default, c4)", styleMode)
+	}
+	autoTrace := params["auto-trace"] == "true"
 	noDefaultStyles := params["no-default-styles"] == "true"
 	preset := params["preset"]
 
@@ -174,8 +151,45 @@ func (s *Server) renderWithFormat(w http.ResponseWriter, r *http.Request, forceF
 	parts = append(parts, d2Code)
 	if !noDefaultStyles {
 		parts = append(parts, s.defaultStyles)
+		if styleMode == "c4" && s.c4Styles != "" {
+			parts = append(parts, s.c4Styles)
+		}
 	}
-	combined := strings.Join(parts, "\n\n")
+	if autoTrace {
+		if traceCode := trace.GenerateAutoTrace(d2Code); traceCode != "" {
+			parts = append(parts, traceCode)
+		}
+	}
+	combined = strings.Join(parts, "\n\n")
+	return rawD2, d2Code, combined, styleMode, rp, ""
+}
+
+func (s *Server) renderWithFormat(w http.ResponseWriter, r *http.Request, forceFormat string) {
+	params := parseParams(r)
+
+	outputFormat := forceFormat
+	if outputFormat == "" {
+		outputFormat = params["format"]
+	}
+	if outputFormat == "" {
+		outputFormat = "svg"
+	}
+	if outputFormat != "svg" && outputFormat != "png" {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Content-Type", "text/plain")
+		http.Error(w, fmt.Sprintf("Unsupported format: %q (supported: svg, png)", outputFormat), http.StatusBadRequest)
+		return
+	}
+
+	rawD2, _, combined, _, rp, errMsg := s.parseRenderRequest(r)
+	if errMsg != "" {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Content-Type", "text/plain")
+		http.Error(w, errMsg, http.StatusBadRequest)
+		return
+	}
+
+	hash := contentHash(rawD2)
 
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
@@ -207,6 +221,31 @@ func (s *Server) renderWithFormat(w http.ResponseWriter, r *http.Request, forceF
 		w.Header().Set("Cache-Control", "public, max-age=3600")
 		w.Write(svgBytes)
 	}
+}
+
+func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
+	_, d2Code, combined, styleMode, rp, errMsg := s.parseRenderRequest(r)
+	if errMsg != "" {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Content-Type", "text/plain")
+		http.Error(w, errMsg, http.StatusBadRequest)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	diagram, err := s.renderer.Compile(ctx, combined, rp)
+	if err != nil {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	report := audit.Run(d2Code, styleMode, diagram)
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	json.NewEncoder(w).Encode(report)
 }
 
 func (s *Server) fetchPreset(ctx context.Context, url string) string {

@@ -24,6 +24,9 @@ var agaveFont []byte
 //go:embed resources/default-styles.d2
 var defaultStyles string
 
+//go:embed resources/c4-styles.d2
+var c4Styles string
+
 func main() {
 	port := 3000
 	if len(os.Args) > 1 {
@@ -53,15 +56,16 @@ func main() {
 	}
 
 	renderer := render.NewRenderer(fontFamily, layoutResolver)
-	srv := server.New(renderer, defaultStyles)
+	srv := server.New(renderer, defaultStyles, c4Styles)
 
 	addr := fmt.Sprintf(":%d", port)
-	fmt.Printf("Starting D2 server (%s) on port %d [layouts: dagre, elk, tala]\n", render.D2Version, port)
+	fmt.Printf("Starting D2 server (%s) on port %d [layouts: dagre, elk, tala; styles: default, c4]\n", render.D2Version, port)
 	fmt.Printf("Endpoints:\n")
 	fmt.Printf("  GET  /        - Health check\n")
 	fmt.Printf("  */   /render  - Render D2 diagram (format param)\n")
 	fmt.Printf("  */   /svg     - Render D2 as SVG\n")
 	fmt.Printf("  */   /png     - Render D2 as PNG (native d2raster)\n")
+	fmt.Printf("  */   /audit   - Deterministic diagram consistency & geometry audit\n")
 	fmt.Printf("  */   /format  - Format D2 code\n")
 	fmt.Printf("  POST /extract - Extract D2 from PNG metadata\n")
 
