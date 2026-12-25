@@ -4,20 +4,28 @@ import (
 	"context"
 	"sync"
 
-	"oss.terrastruct.com/d2/d2graph"
-	"oss.terrastruct.com/d2/d2lib"
-	"oss.terrastruct.com/d2/d2renderers/d2fonts"
-	"oss.terrastruct.com/d2/d2renderers/d2svg"
-	d2log "oss.terrastruct.com/d2/lib/log"
-	"oss.terrastruct.com/d2/lib/textmeasure"
-	"oss.terrastruct.com/util-go/go2"
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2lib"
+	"github.com/d2lang/d2/d2renderers/d2fonts"
+	"github.com/d2lang/d2/d2renderers/d2raster"
+	"github.com/d2lang/d2/d2renderers/d2svg"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/textmeasure"
 )
 
+const D2Version = "v0.12.0"
+
 type Params struct {
-	Theme  int64
-	Layout string
-	Sketch bool
-	Scale  float64
+	Theme         *int64
+	DarkTheme     *int64
+	Layout        *string
+	Sketch        *bool
+	Scale         *float64
+	Pad           *int64
+	Center        *bool
+	SequenceWidth *int64
+	NoXMLTag      *bool
+	Salt          *string
 }
 
 type Renderer struct {
@@ -38,31 +46,54 @@ func NewRenderer(fontFamily *d2fonts.FontFamily, layoutResolver func(string) (d2
 	return r
 }
 
-func (r *Renderer) SVG(ctx context.Context, code string, p Params) ([]byte, error) {
-	ctx = d2log.WithDefault(ctx)
+func (r *Renderer) compile(ctx context.Context, code string, p Params) (*d2target.Diagram, error) {
 	ruler := r.rulerPool.Get().(*textmeasure.Ruler)
 	defer r.rulerPool.Put(ruler)
 
 	compileOpts := &d2lib.CompileOptions{
 		Ruler:          ruler,
 		LayoutResolver: r.layoutResolver,
-		Layout:         go2.Pointer(p.Layout),
+		Layout:         p.Layout,
+		ThemeID:        p.Theme,
+		DarkThemeID:    p.DarkTheme,
+		Sketch:         p.Sketch,
+		Scale:          p.Scale,
+		Pad:            p.Pad,
+		Center:         p.Center,
+		SequenceWidth:  p.SequenceWidth,
 		FontFamily:     r.fontFamily,
 	}
 
-	renderOpts := &d2svg.RenderOpts{
-		ThemeID: go2.Pointer(p.Theme),
-		Sketch:  go2.Pointer(p.Sketch),
+	diagram, _, err := d2lib.Compile(ctx, code, compileOpts)
+	if err != nil {
+		return nil, err
 	}
+	return diagram, nil
+}
 
-	if p.Scale != 1.0 {
-		renderOpts.Scale = go2.Pointer(p.Scale)
-	}
-
-	diagram, _, err := d2lib.Compile(ctx, code, compileOpts, renderOpts)
+func (r *Renderer) SVG(ctx context.Context, code string, p Params) ([]byte, error) {
+	diagram, err := r.compile(ctx, code, p)
 	if err != nil {
 		return nil, err
 	}
 
+	renderOpts := &d2svg.RenderOpts{
+		NoXMLTag: p.NoXMLTag,
+		Salt:     p.Salt,
+	}
+
 	return d2svg.Render(diagram, renderOpts)
+}
+
+func (r *Renderer) PNG(ctx context.Context, code string, p Params) ([]byte, error) {
+	diagram, err := r.compile(ctx, code, p)
+	if err != nil {
+		return nil, err
+	}
+
+	rasterOpts := &d2raster.RenderOpts{
+		Scale: p.Scale,
+	}
+
+	return d2raster.RenderPNG(ctx, diagram, rasterOpts)
 }
